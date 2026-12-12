@@ -69,11 +69,68 @@ export async function holdsGenesisNft(address, env) {
   return { held: mine.length > 0, count: mine.length, assets: mine.map((a) => a.id).slice(0, 10) };
 }
 
-export async function priceUsd() {
+// 单价。**两个源并行，拿不到就抛。**
+//
+// 这个函数原先只打 DexScreener，而且「失败就 return null」。两件事叠起来
+// 造成了一个 2026-12-12 才发现的、一直在挡人的故障：
+//
+//   · DexScreener 把这个 mint 整个丢了 —— `/latest/dex/tokens/<mint>` 回的是
+//     **HTTP 200** + `{"schemaVersion":"1.0.0","pairs":null}`（38 字节），
+//     `/latest/dex/search` 也是 0 条。不是限流、不是 UA（不带 UA 今天照样 200），
+//     所以任何「换 UA / 加重试」的修法都治不了。
+//   · 而 return null 不抛，于是 gate.js 里的 `Promise.allSettled` 认为它成功了，
+//     `readFailed` 一个字都没有。端点于是报告「什么都没失败」，同时
+//     `by.token` 恒为 null —— 而 null 的意思是「判不了」，不是「没达标」。
+//
+//   后果不是显示错数字：按 Beagle 的 room gate 契约，读不到走 onError 且**默认 deny**，
+//   所以**只凭代币达标、不持 Genesis NFT 的人会被挡在门外**，理由还显示成「稍后再试」。
+//
+// 所以这里改两点，缺一不可：
+//   ① 两个源。Jupiter 排第一，因为 2026-12-12 实测只有它有数
+//     （usdPrice 0.00087418…、liquidity 29908）；DexScreener 留着当第二源，
+//     它将来可能把这个对重新收录，而两个源也正好满足本项目
+//     「『查不到/为零』必须在第二个来源复核」那条规矩。
+//   ② **拿不到就抛**，并把两个源各自的原因都带上，让 readFailed 能说出是谁坏了。
+//      「悄悄返回 null」是这次故障里真正危险的那一半。
+//
+// 并行而不是串行，是因为 Beagle 调我们的预算只有 **3 秒**（他们 2026-10-22 给的契约：
+// 3s 超时 / 64KB / 不跟重定向）。两个源各 1.5 秒上限并行，最坏约 1.5 秒而不是 3 秒。
+const PRICE_TIMEOUT_MS = 1500;
+
+async function priceFromJupiter() {
+  const r = await fetch(`https://lite-api.jup.ag/price/v3?ids=${MINT}`, {
+    headers: { "user-agent": "gojipower-site/1.0" },
+    signal: AbortSignal.timeout(PRICE_TIMEOUT_MS),
+  });
+  if (!r.ok) throw new Error(`jupiter: HTTP ${r.status}`);
+  const j = await r.json();
+  const p = j?.[MINT]?.usdPrice;
+  // 「拿到了一个 JSON」和「拿到了答案」是两件事 —— 这是本项目反复踩的那一类。
+  if (typeof p !== "number" || !(p > 0)) throw new Error("jupiter: no usdPrice for this mint");
+  return p;
+}
+
+async function priceFromDexScreener() {
   const r = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${MINT}`, {
     headers: { "user-agent": "gojipower-site/1.0" },
+    signal: AbortSignal.timeout(PRICE_TIMEOUT_MS),
   });
+  if (!r.ok) throw new Error(`dexscreener: HTTP ${r.status}`);
   const j = await r.json();
   const p = j?.pairs?.[0]?.priceUsd;
-  return p ? Number(p) : null;
+  // pairs:null 配 HTTP 200 就是这次故障的源头，所以这里必须抛而不是 return null。
+  if (p == null || !(Number(p) > 0)) throw new Error("dexscreener: no pair for this mint (pairs:null)");
+  return Number(p);
+}
+
+export async function priceUsd() {
+  const sources = [["jupiter", priceFromJupiter], ["dexscreener", priceFromDexScreener]];
+  const settled = await Promise.allSettled(sources.map(([, f]) => f()));
+  for (let i = 0; i < settled.length; i++) {
+    if (settled[i].status === "fulfilled") return settled[i].value;
+  }
+  const why = settled
+    .map((r, i) => `${sources[i][0]}: ${String((r.reason && r.reason.message) || r.reason).slice(0, 80)}`)
+    .join("; ");
+  throw new Error(`no price source answered — ${why}`);
 }

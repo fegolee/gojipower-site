@@ -103,9 +103,21 @@ t("两道门都过且达标 → 200", r.status === 200 && jSub.ok === true, `${r
 t("返回推送 Agent 的地址", !!(jSub.agent && jSub.agent.address));
 t("订阅写进了 KV", !!(await KV.get(`sub:briefs:${DECENT}`)));
 
-const poor = await mkSession({ wallet: EMPTY, decentUserid: "someone-else", carrierAddress: "x", proven: ["wallet", "decent"] });
-r = await postSub(poor);
-t("不达标 → 403，且不写 KV", r.status === 403 && !(await KV.get("sub:briefs:someone-else")));
+// EMPTY 在这个环境里是「判不了」而不是「不达标」—— 上面第 57~60 行就断言过：
+// 代币 false、NFT 因为没有 DAS_RPC 读不到是 null，于是 meets 是 null。
+// 这个用例原先叫「不达标 → 403」并期望 403，和同一个文件里那三行自相矛盾；
+// 2026-12-12 改 subscribe.js 把两者分开之后它才露出来。
+const unreadable = await mkSession({ wallet: EMPTY, decentUserid: "someone-else", carrierAddress: "x", proven: ["wallet", "decent"] });
+r = await postSub(unreadable);
+const jUnread = await r.json();
+t("持仓读不到 → 503 holdings-unreadable，且不写 KV",
+  r.status === 503 && jUnread.code === "holdings-unreadable" && !(await KV.get("sub:briefs:someone-else")),
+  `${r.status} ${jUnread.code || ""}`);
+t("「读不到」和「不达标」不是同一个 code（机器读 code，不读文案）",
+  jUnread.code !== "below-threshold");
+// ⚠ 真正的「不达标 → 403」在本地测不到：那需要 meets === false，
+// 也就是两条都读得到且都不满足，而 NFT 那条要 DAS_RPC（线上是 Secret，测试环境没有）。
+// 所以 403 这条路只有线上才覆盖得到 —— 别因为这里全绿就以为它验过了。
 
 // ---- 名册（只列人，零外呼）----
 const { onRequestGet: checkGet } = await import(`${B}/api/briefs/check/[userid].js`);

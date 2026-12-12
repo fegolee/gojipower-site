@@ -18,9 +18,12 @@ export async function onRequestPost({ request, env }) {
   // 现在就复查一次，不信会话里那份可能已经过时的判定。
   const g = await evaluate(s.wallet, env);
   if (g.meets !== true) {
-    return bad("below-threshold", g.meets === null
-      ? "holdings could not be read just now — try again"
-      : "this wallet does not meet the gate", 403);
+    // code 也要分开，不只是文案。先前两种情况都回 code "below-threshold"，
+    // 只有给人看的那句话不同 —— 机器读 code 就会把「这一刻读不到」当成「不够」。
+    // feed.js 早就分开了（holdings-unreadable / below-threshold），这里跟它对齐。
+    return g.meets === null
+      ? bad("holdings-unreadable", "holdings could not be read just now — try again", 503)
+      : bad("below-threshold", "this wallet does not meet the gate", 403);
   }
 
   const rec = {
