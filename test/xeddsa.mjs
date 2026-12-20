@@ -1,14 +1,30 @@
 // 把本地零依赖的 XEdDSA 验签和官方 @decentnetwork/peer 对拍。
 // 跑法：node test/xeddsa.mjs   （需要先 npm i @decentnetwork/peer，见下方提示）
-const REF = "/tmp/sigtest/node_modules";
+// 参考实现装在哪：按顺序找第一个存在的。**不要只找 /tmp** —— /tmp 一被清，
+// 这个文件旧版会打印「跳过」然后 exit 0，看起来像通过，实际一条都没跑。
+// 2026-11-25 和 2026-12-12 各发生过一次，第二次是在修价格源时才发现的。
+// 所以默认装到 ~/.local/share（不会被系统清），/tmp/sigtest 只作为旧路径兼容。
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+const REF_CANDIDATES = [
+  process.env.XEDDSA_REF,
+  `${homedir()}/.local/share/gojipower-sigtest/node_modules`,
+  "/tmp/sigtest/node_modules",
+].filter(Boolean);
+const REF = REF_CANDIDATES.find((d) => existsSync(`${d}/@decentnetwork/peer/dist/crypto/sign.js`));
 let signDetached, refVerify, bytesToBase58;
-try {
-  ({ signDetached, verifyDetached: refVerify } = await import(`${REF}/@decentnetwork/peer/dist/crypto/sign.js`));
-  ({ bytesToBase58 } = await import(`${REF}/@decentnetwork/peer/dist/utils/base58.js`));
-} catch {
-  console.log("跳过：找不到参考实现。先 npm i --prefix /tmp/sigtest @decentnetwork/peer");
-  process.exit(0);
+if (!REF) {
+  // **退出码 1，不是 0。** 一个静默跳过的套件和一个没人看的红套件等价 ——
+  // 这里宁可红，也不要再给出一次假的绿。
+  console.error("FAIL  找不到参考实现，对拍一组都没跑。找过这些位置：");
+  for (const d of REF_CANDIDATES) console.error(`        ${d}`);
+  console.error("\n      装法（--cache 必须指到别处，~/.npm 里有 root 拥有的文件）：");
+  console.error("      npm i --prefix ~/.local/share/gojipower-sigtest \\");
+  console.error("            --cache \"$TMPDIR/npm-cache\" @decentnetwork/peer\n");
+  process.exit(1);
 }
+({ signDetached, verifyDetached: refVerify } = await import(`${REF}/@decentnetwork/peer/dist/crypto/sign.js`));
+({ bytesToBase58 } = await import(`${REF}/@decentnetwork/peer/dist/utils/base58.js`));
 const nacl = (await import(`${REF}/tweetnacl/nacl-fast.js`)).default;
 const c25519 = await import(`${REF}/curve25519-js/lib/index.js`);
 const mine = await import(new URL("../functions/_lib/xeddsa.js", import.meta.url).pathname);
