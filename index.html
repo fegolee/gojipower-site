@@ -187,10 +187,10 @@
     <p class="lede" data-en="GOJIPOWER is a memecoin launched on pump.fun in April 2025. It has no cash flows and no claim on anything. Its only job here is to be the eligibility check — which it can only do if what it is, is legible. So here is all of it." data-zh="GOJIPOWER 是 2025 年 4 月发射在 pump.fun 上的 memecoin。它没有现金流，也不代表对任何东西的索取权。它在这里唯一的职责是充当资格验证——而它只有在「它是什么」可被读懂时才担得起这个职责。所以下面是全部。">GOJIPOWER is a memecoin launched on pump.fun in April 2025. It has no cash flows and no claim on anything. Its only job here is to be the eligibility check — which it can only do if what it is, is legible. So here is all of it.</p>
   </div>
   <div class="board">
-    <div class="cell"><span class="k">Price</span><span class="v" id="mPrice">$0.002222</span><span class="s" id="mChg">24h —</span></div>
-    <div class="cell"><span class="k" data-en="Market cap" data-zh="市值">Market cap</span><span class="v" id="mMcap">$2,217,121</span><span class="s" data-en="supply × price" data-zh="供应量 × 价格">supply × price</span></div>
-    <div class="cell hl"><span class="k" data-en="Pool depth · one side" data-zh="池子深度 · 单边">Pool depth · one side</span><span class="v" id="mPool">$69,609</span><span class="s" data-en="what the market can actually pay" data-zh="市场真正付得出的钱">what the market can actually pay</span></div>
-    <div class="cell hl"><span class="k" data-en="Market cap ÷ depth" data-zh="市值 ÷ 深度">Market cap ÷ depth</span><span class="v" id="mRatio">32×</span><span class="s" data-en="the gap nobody publishes" data-zh="没人公布的那个差距">the gap nobody publishes</span></div>
+    <div class="cell"><span class="k">Price</span><span class="v" id="mPrice">$0.000784</span><span class="s" id="mChg">24h —</span></div>
+    <div class="cell"><span class="k" data-en="Market cap" data-zh="市值">Market cap</span><span class="v" id="mMcap">$784,104</span><span class="s" data-en="supply × price" data-zh="供应量 × 价格">supply × price</span></div>
+    <div class="cell hl"><span class="k" data-en="Pool depth · one side" data-zh="池子深度 · 单边">Pool depth · one side</span><span class="v" id="mPool">$28,357</span><span class="s" data-en="what the market can actually pay" data-zh="市场真正付得出的钱">what the market can actually pay</span></div>
+    <div class="cell hl"><span class="k" data-en="Market cap ÷ depth" data-zh="市值 ÷ 深度">Market cap ÷ depth</span><span class="v" id="mRatio">28×</span><span class="s" data-en="the gap nobody publishes" data-zh="没人公布的那个差距">the gap nobody publishes</span></div>
     <div class="cell"><span class="k" data-en="Treasury wallet" data-zh="金库钱包">Treasury wallet</span><span class="v" id="mTreas">400,119,889</span><span class="s" data-en="unlocked · disposition pending" data-zh="未锁定 · 处置待定">unlocked · disposition pending</span></div>
     <div class="cell"><span class="k" data-en="Mint authority" data-zh="增发权限">Mint authority</span><span class="v" id="mMint">null</span><span class="s" data-en="no new tokens, ever" data-zh="永远无法增发">no new tokens, ever</span></div>
   </div>
@@ -308,41 +308,144 @@ open https://www.binance.com/copy-trading/lead-details/4975390574377459456</pre>
 
 <script src="assets/site.js?v=813cc0902c"></script>
 <script>
-fetch("https://api.dexscreener.com/latest/dex/tokens/"+MINT)
- .then(function(r){return r.json()})
- .then(function(j){
-   var ps=(j.pairs||[]).filter(function(p){return p.liquidity&&p.liquidity.usd});
-   if(!ps.length) throw new Error("no pair");
-   ps.sort(function(a,b){return b.liquidity.usd-a.liquidity.usd});
-   var p=ps[0];
-   var px=parseFloat(p.priceUsd), solusd=px/parseFloat(p.priceNative);
-   var T=p.liquidity.base, Q=p.liquidity.quote, k=T*Q;
-   var pool=Q*solusd, mcap=p.marketCap||p.fdv;
-   var ppool=Q/T*solusd;
+(function(){
+// 第 04 节的实时取数。2026-12-22 重写。
+//
+// 原来这里只读 DexScreener，而它已经把这个 mint 整个丢了
+// （HTTP 200 + "pairs":null）—— 和 2026-12-12 在服务端 _lib/gate.js 修掉的
+// 是同一个病，当时只修了服务端那一半。结果四格一起退回
+// 10-02 的旧数、uplink 长期 partial，而页面上并没有人会去看那盏灯。
+//
+// 现在：价格两个源并行、取第一个成功的（Jupiter 第一，DexScreener
+// 留作第二源，和服务端一致）；供应量与池子储备直接读链。
+// 三条读取各自成败、各自标旧 —— 不再把会抛的和不会抛的捆在一起，
+// 让最弱的那个决定全部。
+  if(!document.getElementById("mPrice")) return;
 
-   document.getElementById("mPrice").textContent="$"+px.toFixed(6);
-   var ch=p.priceChange&&p.priceChange.h24;
-   document.getElementById("mChg").textContent="24h "+(ch===undefined?"—":(ch>0?"+":"")+ch+"%");
-   document.getElementById("mMcap").textContent=fmtU(mcap);
-   document.getElementById("mPool").textContent=fmtU(pool);
-   document.getElementById("mRatio").textContent=(mcap/pool).toFixed(0)+"×";
-   uplink(true);
+  var ASOF="2026-12-22";                                  // 上面四格写死的回退值的测量日
+  var WSOL="So11111111111111111111111111111111111111112";
 
-   var rows=[1e6,1e7,2.5e7,1.2e8,4e8];
-   document.getElementById("impact").innerHTML=rows.map(function(x){
-     var proceeds=Q-k/(T+x), ratio=Math.pow(T/(T+x),2);
-     return '<tr'+(x>=1.2e8?' class="em"':'')+'><td class="n">'+fmtN(x)+'</td><td class="n">'+(x/1e9*100).toFixed(2)+
-       '%</td><td class="n">'+fmtU(x*ppool)+'</td><td class="n">'+fmtU(proceeds*solusd)+
-       '</td><td class="n">−'+((1-ratio)*100).toFixed(1)+'%</td></tr>';
-   }).join("");
- })
- .catch(function(){
-   uplink(false);
-   ["mPrice","mMcap","mPool","mRatio"].forEach(markStale);
-   document.getElementById("impact").innerHTML='<tr><td colspan="5" class="note" style="text-align:left">'+
-     (lang==="zh"?"实时数据暂时取不到；上方为 2026-10-02 实测值，请用第 08 节的命令核对。":
-      "Live data unavailable; figures above are as measured 2026-10-02 — verify with the commands in section 08.")+'</td></tr>';
- });
+  // PumpSwap 池 Gcrrge17RVpmv1U7NopwLzxkwPtwDDyLEzSBy5C1zm37（GOJIPOWER/SOL，最深的一个；
+  // GeckoTerminal 当天列出 8 个含本 mint 的池，其余几个是集中流动性池、
+  // 报价差到 64 倍，没有采信）。
+  // 下面两个金库地址是 2026-12-22 从池账户里解出来的
+  // （owner pAMMBay6…，301 字节；base_mint 43..75、quote_mint 75..107、两个金库 139..203），
+  // 解完当场做了两道验证：① base_mint 恰好等于 MINT、quote_mint 恰好等于 WSOL；
+  // ② 储备隐含价 $0.00077889 对撞聚合价 $0.00078411，差 0.67%。
+  // 每次读到储备还会再对撞一次：流动性要是搬到别的池子，
+  // 这两个地址仍然读得出一个数，而那个数会是错的 ——
+  // 一个自信的错误事实比一个读取失败危险得多，所以差太多就宁可标旧。
+  var BASE_VAULT="5cfYy5uA88JBkY3WwcTr2hZoXXbsHDHRJfNz1AHGNnme";
+  var QUOTE_VAULT="C4y63PTxchVmPUjE7tUhARU2EG4SRHYcbDEGNpMT4HRt";
+  var MAX_DIVERGENCE=0.15;
+
+  // 原来写的是 ["mPrice",…].forEach(markStale)，forEach 传的是 (元素, 下标)，
+  // 于是 markStale 把下标当成了日期，线上真的印出过「as of 1 · live read failed」。
+  function stale(ids){ ids.forEach(function(id){ markStale(id,ASOF); }); uplink(false); }
+
+  function withTimeout(p,ms,label){
+    return new Promise(function(res,rej){
+      var t=setTimeout(function(){ rej(new Error(label+": timeout")); },ms);
+      p.then(function(v){ clearTimeout(t); res(v); },function(e){ clearTimeout(t); rej(e); });
+    });
+  }
+
+  // 第一个成功的赢；全败则把每个源的理由都带上 ——
+  // 否则只知道「失败了」，和 12-12 那个 readFailed 一个字都没有是同一类毛病。
+  function firstOf(makers){
+    return new Promise(function(res,rej){
+      var left=makers.length, why=[];
+      function fail(i,e){ why[i]=(e&&e.message)||String(e); if(--left===0) rej(new Error(why.join(" | "))); }
+      makers.forEach(function(m,i){
+        try { m().then(res,function(e){ fail(i,e); }); } catch(e){ fail(i,e); }
+      });
+    });
+  }
+
+  function jupiter(){
+    return withTimeout(fetch("https://lite-api.jup.ag/price/v3?ids="+MINT+","+WSOL)
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        var a=j&&j[MINT], b=j&&j[WSOL];
+        if(!a||!a.usdPrice||!b||!b.usdPrice) throw new Error("jupiter: no usdPrice");
+        return {px:a.usdPrice, chg:a.priceChange24h, sol:b.usdPrice};
+      }),8000,"jupiter");
+  }
+  function dexscreener(){
+    return withTimeout(fetch("https://api.dexscreener.com/latest/dex/tokens/"+MINT)
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        var ps=((j&&j.pairs)||[]).filter(function(p){ return p.liquidity&&p.liquidity.usd&&p.priceUsd&&p.priceNative; });
+        if(!ps.length) throw new Error("dexscreener: no pair with liquidity");
+        ps.sort(function(a,b){ return b.liquidity.usd-a.liquidity.usd; });
+        var p=ps[0], px=parseFloat(p.priceUsd);
+        return {px:px, chg:p.priceChange&&p.priceChange.h24, sol:px/parseFloat(p.priceNative)};
+      }),8000,"dexscreener");
+  }
+
+  // 链上读取一律用 getAccountInfo + jsonParsed：publicnode 把
+  // getTokenAccountBalance / getTokenSupply / getTokenAccountsByOwner 都归为
+  // 「indexed 请求」要付费 token，而 getAccountInfo 免费且返回同一个数。
+  function tokenAccount(addr){
+    return rpc("getAccountInfo",[addr,{encoding:"jsonParsed"}]).then(function(d){
+      var i=d&&d.result&&d.result.value&&d.result.value.data.parsed.info;
+      if(!i||!i.tokenAmount) throw new Error("no token amount at "+addr.slice(0,6));
+      return {amt:parseFloat(i.tokenAmount.uiAmountString), mint:i.mint};
+    });
+  }
+  function mintSupply(){
+    return rpc("getAccountInfo",[MINT,{encoding:"jsonParsed"}]).then(function(d){
+      var i=d&&d.result&&d.result.value&&d.result.value.data.parsed.info;
+      if(!i||!i.supply) throw new Error("no supply");
+      return parseFloat(i.supply)/Math.pow(10,i.decimals);
+    });
+  }
+
+  var pPrice=firstOf([jupiter,dexscreener]), pSupply=mintSupply(),
+      pBase=tokenAccount(BASE_VAULT), pQuote=tokenAccount(QUOTE_VAULT);
+
+  pPrice.then(function(p){
+    document.getElementById("mPrice").textContent="$"+p.px.toFixed(6);
+    var ch=p.chg;
+    document.getElementById("mChg").textContent="24h "+
+      (ch===undefined||ch===null?"—":(ch>0?"+":"")+Number(ch).toFixed(2)+"%");
+    uplink(true);
+  }).catch(function(){ stale(["mPrice"]); });
+
+  // 市值 = 供应量 × 价格 —— 这格自己的副标题写的就是这个式子。
+  Promise.all([pPrice,pSupply]).then(function(r){
+    document.getElementById("mMcap").textContent=fmtU(r[1]*r[0].px);
+    uplink(true);
+  }).catch(function(){ stale(["mMcap"]); });
+
+  // 池深、倍数、砸盘冲击表——全部要真储备，Jupiter 不给。
+  Promise.all([pPrice,pSupply,pBase,pQuote]).then(function(r){
+    var p=r[0], sup=r[1], base=r[2], quote=r[3];
+    if(base.mint!==MINT||quote.mint!==WSOL) throw new Error("vault mint mismatch");
+    var T=base.amt, Q=quote.amt;
+    if(!(T>0&&Q>0)) throw new Error("empty pool");
+    var ppool=Q/T*p.sol;                                  // 储备隐含价
+    if(Math.abs(ppool-p.px)/p.px>MAX_DIVERGENCE) throw new Error("pool price diverges");
+    // 滑点必须对储备隐含价算，不是对最后成交价；
+    // 用后者当分母会把小额卖单的滑点低估约一个百分点。
+    var pool=Q*p.sol, mcap=sup*p.px, k=T*Q;
+    document.getElementById("mPool").textContent=fmtU(pool);
+    document.getElementById("mRatio").textContent=(mcap/pool).toFixed(0)+"×";
+    var rows=[1e6,1e7,2.5e7,1.2e8,4e8];
+    document.getElementById("impact").innerHTML=rows.map(function(x){
+      var proceeds=Q-k/(T+x), ratio=Math.pow(T/(T+x),2);
+      return '<tr'+(x>=1.2e8?' class="em"':'')+'><td class="n">'+fmtN(x)+'</td><td class="n">'+(x/sup*100).toFixed(2)+
+        '%</td><td class="n">'+fmtU(x*ppool)+'</td><td class="n">'+fmtU(proceeds*p.sol)+
+        '</td><td class="n">−'+((1-ratio)*100).toFixed(1)+'%</td></tr>';
+    }).join("");
+    uplink(true);
+  }).catch(function(){
+    stale(["mPool","mRatio"]);
+    document.getElementById("impact").innerHTML='<tr><td colspan="5" class="note" style="text-align:left">'+
+      (lang==="zh"?"池子储备暂时读不到；上方为 "+ASOF+" 实测值，请用第 08 节的命令核对。":
+       "Pool reserves unavailable; figures above are as measured "+ASOF+" — verify with the commands in section 08.")+'</td></tr>';
+  });
+})();
 </script>
 </body>
 </html>
