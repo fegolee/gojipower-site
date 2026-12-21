@@ -213,12 +213,7 @@
       <p class="note" style="margin-top:10px" data-en="Top 5 hold 65.3% · top 20 hold 98.2%." data-zh="前 5 名持有 65.3% · 前 20 名持有 98.2%。">Top 5 hold 65.3% · top 20 hold 98.2%.</p></div>
   </div>
 
-  <h3 style="margin-top:26px" data-en="What a sale would actually return" data-zh="卖出真正能拿到多少">What a sale would actually return</h3>
-  <p class="note" style="margin:6px 0 12px" data-en="Computed from live reserves. The pool cannot pay out more than the SOL sitting in it, to everyone combined." data-zh="按实时储备量算出。池子付给所有人加起来的总额，不可能超过里面那些 SOL。">Computed from live reserves. The pool cannot pay out more than the SOL sitting in it, to everyone combined.</p>
-  <div class="tscroll"><table class="tbl">
-    <thead><tr><th data-en="Sell" data-zh="卖出">Sell</th><th data-en="Share" data-zh="占供应">Share</th><th data-en="Paper value" data-zh="账面价值">Paper value</th><th data-en="Actually received" data-zh="实际收到">Actually received</th><th data-en="Price impact" data-zh="价格冲击">Price impact</th></tr></thead>
-    <tbody id="impact"><tr><td colspan="5" class="note" style="text-align:left">loading…</td></tr></tbody>
-  </table></div>
+  <p class="note" style="margin-top:26px" data-en="A table stood here that computed what selling a given amount would actually return. It was taken down on 2026-12-22. What it rested on has not been taken down and is not an estimate: the pool depth and the market-cap-to-depth figures above are read live from that pool&#39;s own reserves, and they carry the whole point — the pool cannot pay out more than the SOL sitting in it, to everyone combined." data-zh="这里原本有一张表，算的是卖出某个数量实际能拿回多少。它在 2026-12-22 被撤下。它所依据的东西没有被撤，也不是估算：上方的池子深度与「市值 ÷ 深度」实时读自这个池子自己的储备，而重点全在那两格上——池子付给所有人加起来的总额，不可能超过里面那些 SOL。">A table stood here that computed what selling a given amount would actually return. It was taken down on 2026-12-22.</p>
 </section>
 
 
@@ -424,26 +419,16 @@ open https://www.binance.com/copy-trading/lead-details/4975390574377459456</pre>
     if(base.mint!==MINT||quote.mint!==WSOL) throw new Error("vault mint mismatch");
     var T=base.amt, Q=quote.amt;
     if(!(T>0&&Q>0)) throw new Error("empty pool");
-    var ppool=Q/T*p.sol;                                  // 储备隐含价
+    // 储备隐含价只留作对撞用：地址是写死的，流动性搬走之后它们仍然读得出一个数，
+    // 而那个数会是错的 —— 差太多就宁可标旧，不要一个自信的错误事实。
+    var ppool=Q/T*p.sol;
     if(Math.abs(ppool-p.px)/p.px>MAX_DIVERGENCE) throw new Error("pool price diverges");
-    // 滑点必须对储备隐含价算，不是对最后成交价；
-    // 用后者当分母会把小额卖单的滑点低估约一个百分点。
-    var pool=Q*p.sol, mcap=sup*p.px, k=T*Q;
+    var pool=Q*p.sol, mcap=sup*p.px;
     document.getElementById("mPool").textContent=fmtU(pool);
     document.getElementById("mRatio").textContent=(mcap/pool).toFixed(0)+"×";
-    var rows=[1e6,1e7,2.5e7,1.2e8,4e8];
-    document.getElementById("impact").innerHTML=rows.map(function(x){
-      var proceeds=Q-k/(T+x), ratio=Math.pow(T/(T+x),2);
-      return '<tr'+(x>=1.2e8?' class="em"':'')+'><td class="n">'+fmtN(x)+'</td><td class="n">'+(x/sup*100).toFixed(2)+
-        '%</td><td class="n">'+fmtU(x*ppool)+'</td><td class="n">'+fmtU(proceeds*p.sol)+
-        '</td><td class="n">−'+((1-ratio)*100).toFixed(1)+'%</td></tr>';
-    }).join("");
     uplink(true);
   }).catch(function(){
     stale(["mPool","mRatio"]);
-    document.getElementById("impact").innerHTML='<tr><td colspan="5" class="note" style="text-align:left">'+
-      (lang==="zh"?"池子储备暂时读不到；上方为 "+ASOF+" 实测值，请用第 08 节的命令核对。":
-       "Pool reserves unavailable; figures above are as measured "+ASOF+" — verify with the commands in section 08.")+'</td></tr>';
   });
 })();
 </script>
