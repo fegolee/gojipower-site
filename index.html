@@ -280,8 +280,17 @@
   </div>
 <pre class="cmd">MINT=DYCLLejhtfyCDUY8ygBx7YuwfcdaRzLo7nHHVGdApump
 
-# price, reserves, volume
-curl -s "https://api.dexscreener.com/latest/dex/tokens/$MINT"
+# reserves, and the price they imply — the two vaults of the pool, read straight off chain.
+# jsonParsed prints each vault own mint, so the output itself shows the pair is this
+# token against wrapped SOL. No volume here: a reserve is a snapshot, not a flow.
+curl -s https://api.mainnet-beta.solana.com -X POST -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"getMultipleAccounts","params":[["5cfYy5uA88JBkY3WwcTr2hZoXXbsHDHRJfNz1AHGNnme","C4y63PTxchVmPUjE7tUhARU2EG4SRHYcbDEGNpMT4HRt"],{"encoding":"jsonParsed"}]}'
+
+# the SOL leg, which turns those reserves into dollars
+curl -s "https://lite-api.jup.ag/price/v3?ids=So11111111111111111111111111111111111111112"
+
+# price = SOL reserve / token reserve x SOL price.  Pool depth, one side = SOL reserve x SOL price.
+# Run on 2026-12-22: 495.361380697 / 36431643.414551 x 56.7454 = $0.00077157, depth $28,109.
 
 # supply and mint authority — mintAuthority is null, no new tokens can ever be created
 curl -s https://api.mainnet-beta.solana.com -X POST -H 'Content-Type: application/json' \
@@ -289,6 +298,7 @@ curl -s https://api.mainnet-beta.solana.com -X POST -H 'Content-Type: applicatio
 
 # the live trading account
 open https://www.binance.com/copy-trading/lead-details/4975390574377459456</pre>
+  <p class="note" style="margin-top:12px" data-en="The two vault addresses above are not something you have to take from this page: they sit at bytes 139..171 and 171..203 of the pool account Gcrrge17RVpmv1U7NopwLzxkwPtwDDyLEzSBy5C1zm37, which is owned by the PumpSwap program. Section 04 reads those same two accounts live. It also checks the price they imply against an aggregator quote and marks the figures stale instead of showing them if the two diverge by more than 15 percent &#8212; because a pool that no longer holds the liquidity still returns a number, and a confidently wrong number is worse than a failed read." data-zh="上面那两个金库地址不需要你从本页照单全收：它们就在池子账户 Gcrrge17RVpmv1U7NopwLzxkwPtwDDyLEzSBy5C1zm37 的第 139..171 与 171..203 字节处，而那个账户的 owner 是 PumpSwap 程序。第 04 节实时读的就是这两个账户，并且会把它们隐含的价格和聚合报价对撞一次，两者相差超过 15% 就标旧而不是照常显示 &#8212; 因为一个已经不再承载流动性的池子照样返回一个数，而一个自信的错数比一次读取失败更糟。">The two vault addresses above are not something you have to take from this page: they sit at bytes 139..171 and 171..203 of the pool account Gcrrge17RVpmv1U7NopwLzxkwPtwDDyLEzSBy5C1zm37, which is owned by the PumpSwap program. Section 04 reads those same two accounts live. It also checks the price they imply against an aggregator quote and marks the figures stale instead of showing them if the two diverge by more than 15 percent &#8212; because a pool that no longer holds the liquidity still returns a number, and a confidently wrong number is worse than a failed read.</p>
   <p class="note" style="margin-top:12px" data-en="Holder distribution is measured with getProgramAccounts filtered to this mint and restated with its date, rather than served live — that call is too heavy for a browser to run on page load." data-zh="持仓分布用 getProgramAccounts 按本 mint 过滤实测，带日期重述而非实时加载——这个调用对浏览器加载时执行来说太重。">Holder distribution is measured with getProgramAccounts filtered to this mint and restated with its date, rather than served live — that call is too heavy for a browser to run on page load.</p>
   <p class="note" style="margin-top:10px" data-en="One difference between this page and the repository, stated here so it does not look like a discrepancy when you hit it: on gojipower.xyz and www.gojipower.xyz, Cloudflare injects its own Web Analytics script at the edge. It is not in the repository and no commit adds it; the visitor statistics are deliberately left on. Fetching this page with curl will not show it, because the injection happens only when a request sends no Accept header at all, or an Accept whose value contains the literal text/html &#8212; curl&#39;s default */* falls on the other side of that line, so curl receives the repository&#39;s bytes exactly. A browser always receives the extra script. On gojipower-site.pages.dev nothing is injected either way." data-zh="本页和仓库之间有一处差异，写在这里，免得你核到的时候以为是对不上：在 gojipower.xyz 与 www.gojipower.xyz 上，Cloudflare 会在边缘往 HTML 里注入它自己的 Web Analytics 脚本。仓库里没有它，也没有任何一次提交加过它；访问统计是刻意留着的。用 curl 取这个页面看不到它，因为只有当请求根本不发 Accept 头、或者 Accept 的值里含字面 text/html 时才会被注入 &#8212; curl 的默认 */* 落在那条线的另一侧，所以 curl 拿到的就是仓库的字节。浏览器则一定会收到那个脚本。gojipower-site.pages.dev 上两种情况都不注入。">One difference between this page and the repository, stated here so it does not look like a discrepancy when you hit it: on gojipower.xyz and www.gojipower.xyz, Cloudflare injects its own Web Analytics script at the edge. It is not in the repository and no commit adds it; the visitor statistics are deliberately left on. Fetching this page with curl will not show it, because the injection happens only when a request sends no Accept header at all, or an Accept whose value contains the literal text/html &#8212; curl&#39;s default */* falls on the other side of that line, so curl receives the repository&#39;s bytes exactly. A browser always receives the extra script. On gojipower-site.pages.dev nothing is injected either way.</p>
 </section>
