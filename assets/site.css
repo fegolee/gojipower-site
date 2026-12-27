@@ -196,9 +196,16 @@ footer{border-top:1px solid var(--line);padding-block:34px;color:var(--muted);fo
 /* ---------- 跨页导航：首页之外还有 /nft /event /dexfans ---------- */
 .subnav{position:sticky;top:0;z-index:50;background:rgba(5,8,12,.9);
   backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+/* 换行而不是横滚，而且**故意不挂断点**：
+   九条链接的内容宽是 701px，装得下的门槛是 717px —— 但那是今天的内容算出来的，
+   再加一条就变了。写死 @media(max-width:717px) 等于把一个会过期的数钉进 CSS，
+   而 flex-wrap 在装得下的时候本来就什么都不做。所以让它自己判，不要我来判。
+   （.topin 早就是这么做的，同一个套路。）
+   顺带去掉 overflow-x:auto：既然不横滚了，它就不该再自称滚动容器 ——
+   溢出探针会跳过「自身 overflow-x:auto/scroll」的元素，留着等于让 .subin
+   永远免检，万一哪天真溢出了反而没人报。 */
 .subin{max-width:980px;margin:0 auto;padding:0 20px;display:flex;gap:2px;
-  overflow-x:auto;scrollbar-width:none}
-.subin::-webkit-scrollbar{display:none}
+  flex-wrap:wrap}
 .subin a{font-family:var(--mono);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;
   color:var(--muted);text-decoration:none;border-bottom:2px solid transparent;
   padding:11px 13px;white-space:nowrap;transition:color var(--ease),border-color var(--ease)}
