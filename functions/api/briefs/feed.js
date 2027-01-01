@@ -1,7 +1,7 @@
 import { json, bad } from "../../_lib/http.js";
 import { kvProblem } from "../../_lib/config.js";
 import { verify, readCookie } from "../../_lib/session.js";
-import { evaluate } from "../../_lib/gate.js";
+import { evaluate, gateCacheKey, THRESHOLD_TOKENS } from "../../_lib/gate.js";
 import { cached } from "../../_lib/throttle.js";
 import { readIndex, itemKey, KEEP } from "../../_lib/briefs.js";
 
@@ -28,7 +28,7 @@ export async function onRequestGet({ request, env }) {
   const token = readCookie(request);
   const s = token && env.SESSION_SECRET ? await verify(token, env.SESSION_SECRET) : null;
   if (s && s.wallet) {
-    const g = await cached(env, "gate:" + s.wallet, 60, () => evaluate(s.wallet, env));
+    const g = await cached(env, gateCacheKey(s.wallet), 60, () => evaluate(s.wallet, env));
     asOf = g.asOf || null;
     if (g.meets === true) { unlocked = true; reason = null; }
     else reason = g.meets === null ? "holdings-unreadable" : "below-threshold";
@@ -63,7 +63,9 @@ export async function onRequestGet({ request, env }) {
     // 而本站已经为这个栽过一次（首屏的实盘天数写死了 190，实际 244）。
     total: idx.length, returned: items.length, keeps: KEEP,
     unlocked, reason,
-    thresholdUsd: env.GATE_MIN_USD ? Number(env.GATE_MIN_USD) : null,
+    thresholdTokens: THRESHOLD_TOKENS,
+    thresholdUnit: "GOJIPOWER",
+    nftEligible: false,
     asOf,
     items,
     note: "Facts and reading are stored as separate fields, and the reading carries no predictive weight. " +

@@ -69,8 +69,8 @@ export async function onRequestPost({ request, env }) {
     await new Promise((r) => setTimeout(r, 250));
     g = await evaluate(address, env);
   }
-  const balance = g.balance, price = g.priceUsd, usd = g.usd, nft = g.nft;
-  const minUsd = g.thresholdUsd, meets = g.meets;
+  const balance = g.balance, nft = g.nft;
+  const meets = g.meets;
   const readFailed = g.readFailed;
 
   // Beagle iOS/Android 走钱包门时会自带这两个字段（未签名的回显）；
@@ -103,7 +103,7 @@ export async function onRequestPost({ request, env }) {
     t: new Date().toISOString(), wallet: address, nonce,
     door: "wallet", walletType,
     decentUserid: payload.decentUserid, carrierAddress: payload.carrierAddress,
-    balance, usd, meets,
+    balance, usd: null, meets,
     nft: nft.held, ua: request.headers.get("user-agent") || null,
     cf: request.headers.get("cf-ipcountry") || null,
   };
@@ -120,9 +120,11 @@ export async function onRequestPost({ request, env }) {
     uiOrigin: bound.uiOrigin || null,
     proven: payload.proven,
     balance,
-    priceUsd: price,
-    usd,
-    threshold: minUsd,
+    balanceRaw: g.balanceRaw,
+    balanceSource: g.balanceSource,
+    thresholdTokens: g.thresholdTokens,
+    thresholdUnit: g.thresholdUnit,
+    nftEligible: false,
     meets,
     by: g.by,
     nft,

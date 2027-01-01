@@ -46,9 +46,11 @@ export async function onRequestGet({ request, env }) {
     // 持仓是**此刻**重新读的，不是登录那一刻的快照 —— 持仓会变，
     // 把旧数字当现状展示正是这个站反对的事。
     balance: g.balance,
-    priceUsd: g.priceUsd,
-    usd: g.usd,
-    threshold: g.thresholdUsd,
+    balanceRaw: g.balanceRaw,
+    balanceSource: g.balanceSource,
+    thresholdTokens: g.thresholdTokens,
+    thresholdUnit: g.thresholdUnit,
+    nftEligible: false,
     meets: g.meets,
     by: g.by,
     nft: g.nft,

@@ -8,13 +8,15 @@ import { deriveAta } from "./ata.js";
 const DEFAULT_RPCS = ["https://solana-rpc.publicnode.com"];
 
 export const MINT = "DYCLLejhtfyCDUY8ygBx7YuwfcdaRzLo7nHHVGdApump";
+export const TOKEN_DECIMALS = 6;
+const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 export const COLLECTION = "5znqnBGEnEFJB11YsAVN85uPShfu6vXd5Egx9GKoTo58";
 
 function endpoints(env) {
   return env && env.SOLANA_RPC ? [env.SOLANA_RPC, ...DEFAULT_RPCS] : DEFAULT_RPCS;
 }
 
-async function rpc(method, params, urls) {
+async function rpc(method, params, urls, timeoutMs = 1200) {
   let lastErr;
   for (const url of urls) {
     try {
@@ -22,32 +24,62 @@ async function rpc(method, params, urls) {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       const j = await r.json();
       // 「拿到了一个 JSON」和「拿到了答案」是两件事：403 与 -32602 的响应体一样能解析。
-      if (!j || j.result === undefined) { lastErr = new Error(j?.error?.message || `${url}: no result`); continue; }
+      if (!r.ok || !j || j.result === undefined || j.error) { lastErr = new Error(j?.error?.message || `${url}: no result`); continue; }
       return j.result;
     } catch (e) { lastErr = e; }
   }
   throw lastErr || new Error("all RPC endpoints failed");
 }
 
-// 读余额。不用 getTokenAccountsByOwner —— publicnode 把按 owner 索引的方法列为付费
-// （"Indexed requests require a personal token"）。改为自己推导 ATA 再 getAccountInfo，
-// 后者免费且返回同一个数。换的是方法，不是端点。
-//
-// 局限，写出来而不是藏着：只看关联代币账户。如果有人把币放在非 ATA 的代币账户里，
-// 这里会读成 0。对门控来说这是保守方向（误拒而非误放），但它是个真实的误拒。
+// Read all directly owned accounts of the exact mint when the public mainnet
+// endpoint permits indexed access. Publicnode may reject owner indexes (403);
+// keep the existing canonical ATA fallback. The fallback may conservatively
+// undercount non-ATA holdings; expose the source so callers can distinguish.
+const PUBLIC_OWNER_RPC = "https://api.mainnet-beta.solana.com";
+function rawToken(value, address) {
+  const info = value?.data?.parsed?.info;
+  const amt = info?.tokenAmount;
+  if (value?.owner !== TOKEN_PROGRAM || info?.mint !== MINT ||
+      info?.owner !== address || !["initialized", "frozen"].includes(info?.state) ||
+      amt?.decimals !== TOKEN_DECIMALS || typeof amt?.amount !== "string" ||
+      !/^(0|[1-9][0-9]{0,19})$/.test(amt.amount) ||
+      BigInt(amt.amount) > 18446744073709551615n) {
+    throw new Error("invalid GOJIPOWER token account");
+  }
+  return info.state === "initialized" ? BigInt(amt.amount) : 0n;
+}
+
+function balanceResult(raw, exists, source) {
+  return { amount: Number(raw) / 10 ** TOKEN_DECIMALS, raw: raw.toString(), exists, source };
+}
+
 export async function tokenBalance(address, env) {
+  try {
+    const res = await rpc("getTokenAccountsByOwner",
+      [address, { mint: MINT }, { encoding: "jsonParsed", commitment: "finalized" }],
+      [PUBLIC_OWNER_RPC], 900);
+    if (!Array.isArray(res?.value) || res.value.length > 256) throw new Error("invalid token account list");
+    const seen = new Set();
+    let sum = 0n;
+    for (const item of res.value) {
+      if (typeof item?.pubkey !== "string" || seen.has(item.pubkey)) throw new Error("duplicate or invalid token account");
+      seen.add(item.pubkey);
+      sum += rawToken(item.account, address);
+    }
+    return balanceResult(sum, res.value.length > 0, "owner-index");
+  } catch {
+    // The existing canonical ATA read remains a conservative lower bound if
+    // the owner-index request fails. No other account is ever assumed owned.
+  }
   const { address: ata } = await deriveAta(address, MINT);
-  const res = await rpc("getAccountInfo", [ata, { encoding: "jsonParsed" }], endpoints(env));
-  // value === null 是「这个账户不存在」，也就是确确实实持有 0 —— 这跟「读取失败」不同，
-  // 后者会从 rpc() 抛出去。「查不到」和「不存在」必须分开。
-  if (!res || res.value === null) return { amount: 0, ata, exists: false };
-  const info = res.value?.data?.parsed?.info;
-  const amt = info?.tokenAmount?.uiAmount;
-  if (info?.mint !== MINT) throw new Error("ata holds a different mint");
-  return { amount: typeof amt === "number" ? amt : 0, ata, exists: true };
+  const res = await rpc("getAccountInfo", [ata, { encoding: "jsonParsed", commitment: "finalized" }], endpoints(env), 900);
+  // Only an explicit null is zero; malformed or missing RPC data is unknown.
+  if (res?.value === null) return balanceResult(0n, false, "associated-account");
+  return balanceResult(rawToken(res?.value, address), true, "associated-account");
 }
 
 // Genesis NFT 是 Metaplex Core 资产，不是 SPL token，按 owner 列出来需要 DAS 索引，

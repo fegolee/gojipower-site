@@ -16,6 +16,15 @@ const env = { GOJI_KV: KV, SESSION_SECRET: "test-secret-not-the-real-one" };
 const ORIGIN = "https://gojipower.xyz";
 const PREFIX = "beagle-meet-wallet";
 const enc = new TextEncoder();
+// Offline fixture: signed-in wallet holds no original tokens.
+globalThis.fetch = async (_url, opts) => {
+  const {method,params}=JSON.parse(opts.body);
+  if (method !== "getTokenAccountsByOwner" || params[2].commitment !== "finalized") throw new Error("unexpected RPC");
+  if (params[0] === "hsXgR17RR3NFD4gSBCSbUR6S31QQVdDwLmh3VbhuEDe") {
+    return Response.json({result:{value:[{pubkey:"fixture",account:{owner:"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",data:{parsed:{info:{owner:params[0],mint:params[1].mint,state:"initialized",tokenAmount:{amount:"1000000000",decimals:6}}}}}}]}});
+  }
+  return Response.json({result:{value:[]}});
+};
 const req = (headers = {}) => new Request("https://gojipower.xyz/x", { headers });
 
 let pass = 0, fail = 0;
@@ -39,9 +48,9 @@ const r1 = await walletPost({ request: new Request("https://gojipower.xyz/api/au
 const j1 = await r1.json();
 t("正确签名 → 200", r1.status === 200 && j1.ok === true, `status=${r1.status} ${j1.code || ""}`);
 t("返回钱包地址", j1.wallet === address);
-t("读到链上余额", j1.balance !== undefined, `balance=${j1.balance} priceUsd=${j1.priceUsd}`);
-t("门槛未配置时 meets=null（不假装通过）", j1.threshold === null && j1.meets === null);
-t("NFT 无 DAS 时 held=null 而不是 false", j1.nft?.held === null, `reason=${j1.nft?.reason}`);
+t("读到链上余额", j1.balance === 0);
+t("门槛 1000，空余额不达标", j1.thresholdTokens === 1000 && j1.meets === false);
+t("NFT 资格暂停且不查询", j1.nft?.reason === "eligibility-paused" && j1.nftEligible === false);
 t("网页钱包提示需要补 Beagle 登录", j1.needsBeagleSignIn === true);
 const setCookie = r1.headers.get("set-cookie") || "";
 t("下发 HttpOnly+Secure+SameSite 会话", /HttpOnly/.test(setCookie) && /Secure/.test(setCookie) && /SameSite=Lax/.test(setCookie));

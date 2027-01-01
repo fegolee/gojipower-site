@@ -1,7 +1,7 @@
 import { json, bad, withCors, corsPreflight } from "../../../_lib/http.js";
 import { kvProblem } from "../../../_lib/config.js";
 import { b58decode } from "../../../_lib/b58.js";
-import { evaluate } from "../../../_lib/gate.js";
+import { evaluate, gateCacheKey } from "../../../_lib/gate.js";
 import { rateLimit, cached } from "../../../_lib/throttle.js";
 
 // 按 **Beagle 身份** 求门槛，而不是按钱包地址。
@@ -61,7 +61,7 @@ async function handle({ request, params, env }) {
 
   // 缓存键按**钱包**，和 /api/gate/{address} 共用一份 —— 同一个钱包上的多个
   // Beagle 身份不会各打一遍链。
-  const g = await cached(env, `gate:${bind.wallet}`, 60, () => evaluate(bind.wallet, env));
+  const g = await cached(env, gateCacheKey(bind.wallet), 60, () => evaluate(bind.wallet, env));
 
   // meets === null 是「这一刻读不到」。**我们不替别人决定这时该放还是该挡** ——
   // 失败时开还是关是那道门自己的策略，不是我们的。所以这种情况不给 gate，
@@ -77,8 +77,10 @@ async function handle({ request, params, env }) {
     userid,
     bound: true,
     meets: g.meets,
-    by: g.by,                  // 哪一条过的。够用来显示「凭 NFT 进入」，又不含数额
-    thresholdUsd: g.thresholdUsd,
+    by: g.by,                  // 只显示代币资格判定；不含数额
+    thresholdTokens: g.thresholdTokens,
+    thresholdUnit: g.thresholdUnit,
+    nftEligible: false,
     gate,
     readFailed: g.readFailed || null,
     boundAt: bind.t || null,

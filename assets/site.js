@@ -203,22 +203,15 @@ function renderPanel(s) {
     p.hidden = false; return;
   }
   var unknown = '<span style="color:var(--muted)">' + T("unknown", "未知") + "</span>";
-  var bal = s.balance == null ? unknown : fmtN(s.balance);
-  var usd = s.usd == null ? unknown : "$" + s.usd.toFixed(2);
-  var thr = s.threshold == null ? T("not set", "未设定") : "$" + s.threshold;
+  var raw = typeof s.balanceRaw === "string" && /^\d+$/.test(s.balanceRaw) ? s.balanceRaw.padStart(7, "0") : null;
+  var bal = raw == null ? unknown : raw.slice(0, -6).replace(/\B(?=(\d{3})+(?!\d))/g, ",") +
+    (raw.slice(-6).replace(/0+$/, "") ? "." + raw.slice(-6).replace(/0+$/, "") : "");
+  var thr = s.thresholdTokens == null ? T("not set", "未设定") : fmtN(s.thresholdTokens) + " GOJIPOWER";
   var meets = s.meets == null
     ? '<span style="color:var(--amber)">' + T("not determined", "未判定") + "</span>"
     : s.meets ? '<span style="color:var(--good)">' + T("yes", "是") + "</span>"
               : '<span style="color:var(--bad)">' + T("no", "否") + "</span>";
-  var nft = !s.nft || s.nft.held == null
-    ? '<span style="color:var(--muted)">' + T("cannot look up", "查不到") + "</span>"
-    : s.nft.held ? '<span style="color:var(--good)">' + s.nft.count + "</span>" : T("none", "无");
-  // 持有时把资产地址也显示出来：Core 资产的持有人可以用 getAccountInfo 免费单独核对，
-  // 所以这个数字是可以被验证的 —— 一个光秃秃的「1」没法核对。
-  var nftIds = (s.nft && s.nft.held && s.nft.assets && s.nft.assets.length)
-    ? '<div class="wnote"><span style="color:var(--muted)">' + T("asset", "资产") + "</span><br>" +
-      s.nft.assets.map(function (a) { return '<span class="wmono" style="font-size:.72rem">' + a + "</span>"; }).join("<br>") + "</div>"
-    : "";
+  var nft = T("eligibility paused", "暂停作为准入条件");
   var reach = s.carrierAddress
     ? '<span style="color:var(--good)">' + T("yes", "是") + "</span>"
     : '<span style="color:var(--amber)">' + T("no — needs Beagle sign-in", "否 — 需补 Beagle 登录") + "</span>";
@@ -242,12 +235,11 @@ function renderPanel(s) {
     '<div class="whead">' + T("Signed in", "已登录") + "</div>" +
     row(T("wallet", "钱包"), '<span class="wmono">' + shortAddr(s.wallet) + "</span>") +
     row("GOJIPOWER", bal) +
-    row(T("value", "估值"), usd) +
+    (s.balanceSource === "associated-account" ? '<div class="wnote">' + T("Owner index unavailable; associated token account only.", "持仓索引不可用；本次仅核验关联代币账户。") + "</div>" : "") +
     row(T("threshold", "门槛"), thr) +
     row(T("meets", "是否达标"), meets) +
     row(T("Genesis NFT", "Genesis NFT"), nft) +
     row(T("reachable", "可触达"), reach) +
-    nftIds +
     (s.readFailed ? '<div class="wnote" style="color:var(--bad)">' + T("read failed", "读取失败") + "<br>" +
       s.readFailed.map(function (f) {
         return typeof f === "string" ? f : f.read + ": " + f.error;
@@ -667,7 +659,7 @@ if (document.getElementById("brfeed")) (function () {
     document.getElementById("bLast").textContent =
       j.items && j.items.length ? String(j.items[0].at || "").slice(0, 10) : "—";
     document.getElementById("bGate").textContent =
-      j.thresholdUsd == null ? T("not set", "未设定") : "$" + j.thresholdUsd;
+      j.thresholdTokens == null ? T("not set", "未设定") : fmtN(j.thresholdTokens) + " GOJIPOWER";
     var keep = document.getElementById("bKeep");
     if (keep && j.keeps != null) keep.textContent = fmtN(j.keeps);
     access(j);

@@ -35,7 +35,7 @@
   <div class="board">
     <div class="cell"><span class="k" data-en="On this page" data-zh="本页期数">On this page</span><span class="v" id="bTotal">…</span><span class="s" data-en="read live from the store" data-zh="实时读自存储">read live from the store</span></div>
     <div class="cell"><span class="k" data-en="Latest" data-zh="最近一期">Latest</span><span class="v" id="bLast" style="font-size:1.05rem">…</span><span class="s" data-en="when this site received it" data-zh="本站收到的时刻">when this site received it</span></div>
-    <div class="cell"><span class="k" data-en="Threshold" data-zh="门槛">Threshold</span><span class="v" id="bGate" style="font-size:1.05rem">…</span><span class="s" data-en="or one Genesis NFT" data-zh="或 1 枚 Genesis NFT">or one Genesis NFT</span></div>
+    <div class="cell"><span class="k" data-en="Threshold" data-zh="门槛">Threshold</span><span class="v" id="bGate" style="font-size:1.05rem">…</span><span class="s" data-en="NFT eligibility paused" data-zh="NFT 暂停作为准入条件">NFT eligibility paused</span></div>
     <div class="cell"><span class="k" data-en="Your access" data-zh="你的状态">Your access</span><span class="v" id="bYou" style="font-size:1.05rem">…</span><span class="s" id="bYouS" data-en="connect a wallet to check" data-zh="连接钱包后判定">connect a wallet to check</span></div>
   </div>
 </section>
@@ -70,7 +70,7 @@
     <span class="eyebrow" data-en="02 · Open, or behind the door" data-zh="02 · 门外，还是门后">02 · Open, or behind the door</span>
     <h2 data-en="Each brief states which side of the door it is on" data-zh="每一期自己说明它在门的哪一边">Each brief states which side of the door it is on</h2>
   </div>
-  <p class="lede" data-en="The eligibility rule for gated Briefs on this main site is published at /api/gate: at least $25 of GOJIPOWER by value, or one Genesis NFT. It does not set the separate eligibility requirements of Stocks or the Research Club. Holdings for this rule are read from the chain at the moment you ask, not from anything you typed. Connect a wallet in the header and the panel will show you the reading it got." data-zh="本主站有门槛的简报资格判据公布在 /api/gate：持有价值至少 $25 的 GOJIPOWER，或 1 枚 Genesis NFT。Stocks 和研究俱乐部采用各自独立的资格规则，不受本条门槛限定。本规则的持仓在你发问时读取自链上，不是你填写的。在页眉连接钱包，面板会显示读取结果。">Main-site gated Briefs: at least $25 of GOJIPOWER by value, or one Genesis NFT. Stocks and Club have separate rules.</p>
+  <p class="lede" data-en="The eligibility rule for gated Briefs on this main site is published at /api/gate: at least 1,000 original GOJIPOWER tokens, with Genesis NFT eligibility temporarily paused. Stocks and the Research Club have adopted the same holding minimum but verify it separately. Holdings for this rule are read from the chain at the moment you ask, not from anything you typed. Connect a wallet in the header and the panel will show you the reading it got." data-zh="本主站有门槛的简报资格判据公布在 /api/gate：持有至少 1,000 枚原版 GOJIPOWER；Genesis NFT 暂停作为准入条件。Stocks 和研究俱乐部采用相同持仓门槛，但分别独立核验。本规则的持仓在你发问时读取自链上，不是你填写的。在页眉连接钱包，面板会显示读取结果。">Main-site gated Briefs: at least 1,000 original GOJIPOWER tokens; NFT eligibility paused.</p>
   <div class="board">
     <div class="cell"><span class="k" data-en="Marked open" data-zh="标为公开">Marked open</span><span class="v" style="font-size:1.05rem" data-en="Anyone" data-zh="任何人">Anyone</span><span class="s" data-en="no wallet, no login" data-zh="不需要钱包，不需要登录">no wallet, no login</span></div>
     <div class="cell"><span class="k" data-en="Marked gated" data-zh="标为门后">Marked gated</span><span class="v" style="font-size:1.05rem" data-en="Pass holders" data-zh="持证者">Pass holders</span><span class="s" data-en="checked on the chain, each request" data-zh="每次请求都在链上复查">checked on the chain, each request</span></div>
@@ -125,6 +125,6 @@ curl -s https://gojipower.xyz/api/gate</pre>
   <p style="margin-top:10px" data-en="No price target, no return and no forecast is offered anywhere on this page. Nothing here is investment advice. Trading futures, including copy trading, can lose the entire amount committed." data-zh="本页任何位置都不提供价格目标、收益承诺或预测。本页内容不构成投资建议。合约交易（含跟单）可能损失全部投入金额。">No price target, no return and no forecast is offered anywhere on this page. Nothing here is investment advice. Trading futures, including copy trading, can lose the entire amount committed.</p>
 </footer>
 </div>
-<script src="assets/site.js?v=813cc0902c"></script>
+<script src="assets/site.js?v=c572a52d31"></script>
 </body>
 </html>

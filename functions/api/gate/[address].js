@@ -1,7 +1,7 @@
 import { json, bad, withCors, corsPreflight } from "../../_lib/http.js";
 import { kvProblem } from "../../_lib/config.js";
 import { b58decode } from "../../_lib/b58.js";
-import { evaluate } from "../../_lib/gate.js";
+import { evaluate, gateCacheKey } from "../../_lib/gate.js";
 import { rateLimit, cached } from "../../_lib/throttle.js";
 
 async function handle({ request, params, env }) {
@@ -21,7 +21,7 @@ async function handle({ request, params, env }) {
       { "retry-after": String(rl.retryAfter) });
   }
 
-  const result = await cached(env, `gate:${address}`, 60, () => evaluate(address, env));
+  const result = await cached(env, gateCacheKey(address), 60, () => evaluate(address, env));
   return json({ ok: true, ...result }, 200, { "cache-control": "public, max-age=60" });
 }
 

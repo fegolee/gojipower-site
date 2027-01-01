@@ -1,5 +1,5 @@
 // 研报推送与读取。纯 node 无依赖：node test/briefs.mjs
-// 绝大部分断言离线；只有最后一组「已登录但判不出持仓」会真打链，单独标出来。
+// Offline fixtures, no production wallet or chain writes.
 import { readFileSync } from "node:fs";
 const B = new URL("../functions", import.meta.url).pathname;
 const { onRequestPost: publish } = await import(`${B}/api/briefs/publish.js`);
@@ -145,7 +145,7 @@ t("条目带语言标记", j.items[0].lang === "en");
 t("事实与解读是两个字段，没有被合成一段", Array.isArray(j.items[0].facts) && Array.isArray(j.items[0].reading));
 t("响应里写明解读不带预测权重", /no predictive weight/i.test(j.note || ""));
 t("响应里写明没有链接不等于未经核实", /not an unverified one/i.test(j.note || ""));
-t("门槛跟着响应一起给出", j.thresholdUsd === 25);
+t("门槛跟着响应一起给出", j.thresholdTokens === 1000 && j.nftEligible === false);
 t("保留期数跟着响应给出，页面不写死", j.keeps === KEEP);
 
 // ---- 不传 id 时按「日期 + 语言」生成，中英同日不会撞号 ----
@@ -241,7 +241,8 @@ t("覆盖区间排在收据时刻之前", iCov > -1 && iAt > iCov, `covers=${iCo
 t("收据时刻带标签，不裸着印（否则会被读成覆盖区间的一部分）",
   /"received "/.test(block) && /收到 /.test(block) && !/meta\.push\(stamp\(/.test(block));
 
-// ---- 真打链的一组：已登录但持仓判不出来，应当锁着并说明原因 ----
+// ---- 模拟 RPC 异常：已登录但持仓判不出来，应当锁着并说明原因 ----
+globalThis.fetch = async () => { throw new Error("fixture RPC unavailable"); };
 store.clear();
 await publish({ request: post({ visibility: "gated", lang: "en", title: "g", facts: ["one fact"], id: "g1" }), env: env() });
 [st, j] = await J(await feed({ request: get(), env: env() }));
@@ -250,6 +251,22 @@ const sess = await sign({ wallet: "11111111111111111111111111111111", exp: Math.
 [st, j] = await J(await feed({ request: get("", sess), env: env({ GATE_MIN_USD: "25" }) }));
 t("已登录但判不出 → 仍然锁着", j.unlocked === false && j.items[0].locked === true);
 t("理由说的是读不到，不是不够", j.reason === "holdings-unreadable", `reason=${j.reason}`);
+
+// Retain the actual stored content, changing only synthetic wallet eligibility.
+const testOwner = "11111111111111111111111111111111";
+await KV.put("cache:gate:" + testOwner, JSON.stringify({ meets: true, by: { nft: true }, thresholdUsd: 25 }));
+let amount = "999999999";
+globalThis.fetch = async (_url, opts) => {
+  const q = JSON.parse(opts.body);
+  if (q.method !== "getTokenAccountsByOwner" || q.params[2].commitment !== "finalized") throw new Error("unexpected RPC");
+  return Response.json({result:{value:[{pubkey:"fixture",account:{owner:"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",data:{parsed:{info:{owner:testOwner,mint:q.params[1].mint,state:"initialized",tokenAmount:{amount,decimals:6}}}}}}]}});
+};
+[st, j] = await J(await feed({ request: get("", sess), env: env() }));
+t("999.999999 且有旧 NFT/USD cache 仍然锁定", j.unlocked === false && j.reason === "below-threshold" && j.items[0].locked === true && !("facts" in j.items[0]));
+await KV.delete("cache:gate:token-v2:" + testOwner);
+amount = "1000000000";
+[st, j] = await J(await feed({ request: get("", sess), env: env() }));
+t("1000 完整获得原来的门后内容", j.unlocked === true && j.items[0].locked === false && j.items[0].facts[0] === "one fact");
 
 console.log(`\n${pass} 通过, ${fail} 失败`);
 process.exit(fail ? 1 : 0);

@@ -1,9 +1,12 @@
 // 对外门槛契约。纯 node 无依赖：node test/gate.mjs
-// 会打真实的链（publicnode + DexScreener），所以慢几秒。
+// Deterministic synthetic RPC fixtures; no live wallets, prices or NFT queries.
 const B = new URL("../functions", import.meta.url).pathname;
 const { onRequestGet: specGet } = await import(`${B}/api/gate/index.js`);
 const { onRequestGet: addrGet } = await import(`${B}/api/gate/[address].js`);
 const { evaluate } = await import(`${B}/_lib/gate.js`);
+const { MINT } = await import(`${B}/_lib/solana.js`);
+const { b58encode } = await import(`${B}/_lib/b58.js`);
+const { deriveAta } = await import(`${B}/_lib/ata.js`);
 
 const store = new Map();
 const KV = {
@@ -24,27 +27,59 @@ const req = (ip = "1.2.3.4") => new Request("https://gojipower.xyz/api/gate/x", 
 let pass = 0, fail = 0;
 const t = (n, ok, x = "") => { ok ? pass++ : fail++; console.log(`${ok ? "  ok  " : "FAIL  "}${n}${x ? "  — " + x : ""}`); };
 
-const TREASURY = "hsXgR17RR3NFD4gSBCSbUR6S31QQVdDwLmh3VbhuEDe";   // 持有 158,037 枚
-const EMPTY = "11111111111111111111111111111111";                  // 系统程序，必然 0
+const fixture = (n) => b58encode(new Uint8Array(32).fill(n));
+const TREASURY = fixture(3), EMPTY = fixture(4), LOW = fixture(5), EXACT = fixture(6), HIGH = fixture(7),
+  BAD_MINT = fixture(8), FAIL = fixture(9), SPLIT = fixture(10), FROZEN = fixture(11), BAD_DECIMALS = fixture(12),
+  BAD_OWNER = fixture(13), ATA_ONLY = fixture(14), DUPLICATE = fixture(15), MALFORMED = fixture(16);
+const token = (owner, amount, mint = MINT, state = "initialized", decimals = 6) => ({
+  owner: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  data: { parsed: { type: "account", info: { owner, mint, state, tokenAmount: { amount, decimals, uiAmount: 123456 } } } },
+});
+const entry = (account, idx) => ({ pubkey: fixture(100 + idx), account });
+let methods = [], calls = 0;
+const ataFallback = await deriveAta(ATA_ONLY, MINT);
+globalThis.fetch = async (url, opts) => {
+  const { method, params } = JSON.parse(opts.body);
+  methods.push(method); calls++;
+  if (method !== "getTokenAccountsByOwner" && method !== "getAccountInfo") throw new Error("unexpected network method");
+  if (params[params.length - 1]?.commitment !== "finalized") throw new Error("not finalized");
+  if (method === "getAccountInfo") {
+    if (params[0] === ataFallback.address) return Response.json({ result: { value: token(ATA_ONLY, "1000000000") } });
+    throw new Error("account read unavailable");
+  }
+  if (params[1]?.mint !== MINT) throw new Error("wrong requested mint");
+  const a = params[0];
+  if (a === FAIL || a === ATA_ONLY) throw new Error("owner-index unavailable");
+  if (a === MALFORMED) return Response.json({ result: {} });
+  if (a === EMPTY) return Response.json({ result: { value: [] } });
+  if (a === DUPLICATE) return Response.json({ result: { value: [entry(token(a, "600000000"), 0), entry(token(a, "600000000"), 0)] } });
+  const accounts = a === SPLIT ? [token(a, "600000000"), token(a, "400000000")] :
+    a === BAD_MINT ? [token(a, "2000000000", fixture(42))] :
+    a === BAD_OWNER ? [token(fixture(99), "2000000000")] :
+    a === BAD_DECIMALS ? [token(a, "2000000000", MINT, "initialized", 9)] :
+    a === FROZEN ? [token(a, "2000000000", MINT, "frozen")] :
+    [token(a, ({ [TREASURY]: "158037361699", [LOW]: "999999999", [EXACT]: "1000000000", [HIGH]: "1000000001" })[a] || "0")];
+  return Response.json({ result: { value: accounts.map(entry) } });
+};
 
 // ---- 契约 ----
 let j = await (await specGet({ env: envWith({ GATE_MIN_USD: "25" }) })).json();
-t("契约给出 mint / collection / 阈值", j.ok && j.mint && j.collection && j.thresholdUsd === 25);
-t("两条规则，任一满足即可", j.rules.length === 2 && j.combine === "any");
+t("契约给出原 mint / raw / 1000-token 阈值", j.ok && j.mint === MINT && j.thresholdTokens === 1000 && j.thresholdRaw === "1000000000" && j.decimals === 6 && !j.nftEligible);
+t("只有 token 规则；NFT/USD 不参与", j.rules.length === 1 && j.rules[0].id === "token" && j.thresholdUsd === undefined);
 t("响应里写明链才是来源", /chain is the source of truth/.test(j.note));
 j = await (await specGet({ env: envWith() })).json();
-t("未配阈值时契约里是 null，不是默认值", j.thresholdUsd === null);
+t("旧 USD 环境配置无法改变 1000 阈值", j.thresholdTokens === 1000);
 t("没有 KV 时 503", (await specGet({ env: {} })).status === 503);
 
 // ---- 地址校验（先挡住垃圾输入，省链上调用）----
 t("非 base58 → 400", (await addrGet({ request: req(), params: { address: "0OIl!!" }, env: envWith() })).status === 400);
 t("长度不对 → 400", (await addrGet({ request: req(), params: { address: "abc" }, env: envWith() })).status === 400);
 
-// ---- 真实链上，已知答案 ----
+// ---- Deterministic RPC fixtures and cache ----
 const r1 = await addrGet({ request: req("a"), params: { address: TREASURY }, env: envWith({ GATE_MIN_USD: "25" }) });
 const g1 = await r1.json();
 t("金库地址读出已知余额", g1.balance === 158037.361699, `balance=${g1.balance}`);
-t("余额远超 $25 → meets true", g1.meets === true && g1.by.token === true, `usd=${g1.usd && g1.usd.toFixed(2)}`);
+t("余额远超 1000 → meets true", g1.meets === true && g1.by.token === true);
 t("首次不是缓存", g1.cached === false);
 
 const r2 = await addrGet({ request: req("a"), params: { address: TREASURY }, env: envWith({ GATE_MIN_USD: "25" }) });
@@ -52,15 +87,22 @@ const g2 = await r2.json();
 t("60 秒内第二次命中缓存", g2.cached === true);
 t("缓存结果带原来的 asOf，不冒充现在", g2.asOf === g1.asOf);
 
-// ---- 「查不到」不等于「不满足」----
-const gEmpty = await evaluate(EMPTY, { GATE_MIN_USD: "25" });   // 无 DAS_RPC
-t("空地址：代币判 false", gEmpty.by.token === false, `balance=${gEmpty.balance}`);
-t("空地址：NFT 查不到 → null 而不是 false", gEmpty.by.nft === null, `reason=${gEmpty.nft.reason}`);
-t("一条 false 一条未知 → meets 是 null，不是 false", gEmpty.meets === null,
-  `by=${JSON.stringify(gEmpty.by)}`);
-
-const gNoThresh = await evaluate(EMPTY, {});
-t("未配阈值 → 代币也判不了，meets null", gNoThresh.by.token === null && gNoThresh.meets === null);
+// ---- Exact raw integer boundary, identities, failures, and deprecated cache ----
+for (const [name,address,expected] of [
+  ["999.999999",LOW,false], ["1000",EXACT,true], ["1000.000001",HIGH,true],
+  ["wrong mint",BAD_MINT,null], ["NFT-only, no token",EMPTY,false], ["RPC unavailable",FAIL,null],
+  ["split across two owned accounts",SPLIT,true], ["frozen",FROZEN,false],
+  ["wrong decimals",BAD_DECIMALS,null], ["wrong owner",BAD_OWNER,null], ["ATA fallback",ATA_ONLY,true],
+  ["duplicate owner-index account",DUPLICATE,null], ["malformed RPC",MALFORMED,null],
+]) {
+  const g = await evaluate(address, { GATE_MIN_USD: "0.001", DAS_RPC: "https://unused.example" });
+  t(name + " matches exact eligibility", g.meets === expected && g.by.nft === false && g.nft.reason === "eligibility-paused");
+  if (address === ATA_ONLY) t("fallback source explicit", g.balanceSource === "associated-account");
+}
+t("no NFT or price method invoked", methods.every(m => ["getAccountInfo","getTokenAccountsByOwner"].includes(m)));
+await KV.put(`cache:gate:${LOW}`, JSON.stringify({meets:true,by:{nft:true},thresholdUsd:25}));
+const old = await (await addrGet({ request: req("old"), params: { address: LOW }, env: envWith() })).json();
+t("previous NFT/USD approval cache cannot unlock", old.meets === false && old.thresholdTokens === 1000);
 
 // ---- 限流 ----
 const envRl = envWith({ GATE_MIN_USD: "25" });
@@ -103,21 +145,15 @@ t("两道门都过且达标 → 200", r.status === 200 && jSub.ok === true, `${r
 t("返回推送 Agent 的地址", !!(jSub.agent && jSub.agent.address));
 t("订阅写进了 KV", !!(await KV.get(`sub:briefs:${DECENT}`)));
 
-// EMPTY 在这个环境里是「判不了」而不是「不达标」—— 上面第 57~60 行就断言过：
-// 代币 false、NFT 因为没有 DAS_RPC 读不到是 null，于是 meets 是 null。
-// 这个用例原先叫「不达标 → 403」并期望 403，和同一个文件里那三行自相矛盾；
-// 2026-12-12 改 subscribe.js 把两者分开之后它才露出来。
-const unreadable = await mkSession({ wallet: EMPTY, decentUserid: "someone-else", carrierAddress: "x", proven: ["wallet", "decent"] });
+const below = await mkSession({ wallet: EMPTY, decentUserid: "nft-only", carrierAddress: "x", proven: ["wallet", "decent"] });
+r = await postSub(below);
+t("NFT-only or no token -> 403, no registration", r.status === 403 && (await r.json()).code === "below-threshold" && !(await KV.get("sub:briefs:nft-only")));
+const unreadable = await mkSession({ wallet: FAIL, decentUserid: "someone-else", carrierAddress: "x", proven: ["wallet", "decent"] });
 r = await postSub(unreadable);
 const jUnread = await r.json();
 t("持仓读不到 → 503 holdings-unreadable，且不写 KV",
-  r.status === 503 && jUnread.code === "holdings-unreadable" && !(await KV.get("sub:briefs:someone-else")),
-  `${r.status} ${jUnread.code || ""}`);
-t("「读不到」和「不达标」不是同一个 code（机器读 code，不读文案）",
-  jUnread.code !== "below-threshold");
-// ⚠ 真正的「不达标 → 403」在本地测不到：那需要 meets === false，
-// 也就是两条都读得到且都不满足，而 NFT 那条要 DAS_RPC（线上是 Secret，测试环境没有）。
-// 所以 403 这条路只有线上才覆盖得到 —— 别因为这里全绿就以为它验过了。
+  r.status === 503 && jUnread.code === "holdings-unreadable" && !(await KV.get("sub:briefs:someone-else")));
+t("「读不到」和「不达标」不是同一个 code", jUnread.code !== "below-threshold");
 
 // ---- 名册（只列人，零外呼）----
 const { onRequestGet: checkGet } = await import(`${B}/api/briefs/check/[userid].js`);
@@ -188,7 +224,7 @@ t("响应里没有 NFT 资产 id（带上它等于带上钱包：Core 资产的�
 // 读不到的时候**不替别人决定**开还是关。失败时放行还是挡住是那道门自己的策略，
 // 我们给 null 让调用方自己选；给 false 等于一次 RPC 抖动就把合格的人关在门外。
 const AIR = "5uJ3x2N9ALexhruGicAaVUBYrXBSeQ83wm9SpHHH9vSp";
-await KV.put(`bind:decent:${AIR}`, JSON.stringify({ wallet: EMPTY }));
+await KV.put(`bind:decent:${AIR}`, JSON.stringify({ wallet: FAIL }));
 const jbn = await (await askB(AIR)).json();
 t("持仓判不定 → meets null", jbn.bound === true && jbn.meets === null, `meets=${jbn.meets}`);
 t("判不定就不给 gate（开还是关是调用方的策略，不是我们的）", jbn.gate === null);
